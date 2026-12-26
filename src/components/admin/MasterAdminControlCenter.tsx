@@ -109,6 +109,7 @@ import AdminAiBrainControl from './AdminAiBrainControl';
 interface MasterAdminControlCenterProps {
   adminRole?: AdminRoleId;
   permissions?: AdminPermissionKey[];
+  syncVersion?: number;
   onLockConsole: () => void;
   onPolicyUpdated: () => void;
   onActiveModuleChange?: (moduleId: string) => void;
@@ -194,6 +195,7 @@ const ALL_MODULES: AdminModuleDef[] = [
 export default function MasterAdminControlCenter({
   adminRole = 'SUPER_ADMIN',
   permissions,
+  syncVersion = 0,
   onLockConsole,
   onPolicyUpdated,
   onActiveModuleChange,
@@ -214,6 +216,7 @@ export default function MasterAdminControlCenter({
   }, [activeModule, onActiveModuleChange]);
   const isIdeMode = activeModule === 'ah_admin_ide';
   const [headerQuery, setHeaderQuery] = useState('');
+  const [mobileNavQuery, setMobileNavQuery] = useState('');
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
       return localStorage.getItem('ah_admin_sidebar_collapsed_v1') === '1';
@@ -276,16 +279,23 @@ export default function MasterAdminControlCenter({
     }, 30_000);
     const onSupEv = () => void refreshSupportCount();
     const onAiMonEv = () => void refreshAiMonitorCount();
+    const onAdminSync = () => {
+      void refreshErrorCount();
+      void refreshSupportCount();
+      void refreshAiMonitorCount();
+    };
     window.addEventListener('ah:support-event', onSupEv);
     window.addEventListener('ah:ai-error-monitor', onAiMonEv);
     window.addEventListener('ah:ai-quota-updated', onAiMonEv);
+    window.addEventListener('ah:admin-state-updated', onAdminSync);
     return () => {
       clearInterval(timer);
       window.removeEventListener('ah:support-event', onSupEv);
       window.removeEventListener('ah:ai-error-monitor', onAiMonEv);
       window.removeEventListener('ah:ai-quota-updated', onAiMonEv);
+      window.removeEventListener('ah:admin-state-updated', onAdminSync);
     };
-  }, [refreshErrorCount, refreshSupportCount, refreshAiMonitorCount]);
+  }, [refreshErrorCount, refreshSupportCount, refreshAiMonitorCount, syncVersion]);
 
   const toggleSidebarCollapsed = () => {
     setSidebarCollapsed((prev) => {
@@ -350,9 +360,9 @@ export default function MasterAdminControlCenter({
       case '14b_groups':
         return <UserGroupsModule onPolicyUpdated={onPolicyUpdated} />;
       case '15_crypto':
-        return <InstrumentsManagerModule categoryFilter="CRYPTO" onPolicyUpdated={onPolicyUpdated} />;
+        return <InstrumentsManagerModule key="CRYPTO" categoryFilter="CRYPTO" onPolicyUpdated={onPolicyUpdated} />;
       case '16_forex':
-        return <InstrumentsManagerModule categoryFilter="FOREX_ALL" onPolicyUpdated={onPolicyUpdated} />;
+        return <InstrumentsManagerModule key="FOREX_ALL" categoryFilter="FOREX_ALL" onPolicyUpdated={onPolicyUpdated} />;
       case '17_providers':
         return <ProvidersCenterModule />;
       case '17b_live_accounts':
@@ -446,10 +456,26 @@ export default function MasterAdminControlCenter({
     }
   };
 
-  const renderSidebarBody = (isCompact: boolean, onSelectDone?: () => void) => (
+  const renderSidebarBody = (isCompact: boolean, onSelectDone?: () => void, filterQuery = '') => {
+    const q = filterQuery.trim().toLowerCase();
+    const filteredGroups = q
+      ? groups
+          .map(([groupName, mods]) => [
+            groupName,
+            mods.filter(
+              (m) =>
+                m.label.toLowerCase().includes(q) ||
+                m.num.toLowerCase().includes(q) ||
+                m.group.toLowerCase().includes(q)
+            ),
+          ] as [string, AdminModuleDef[]])
+          .filter(([, mods]) => mods.length > 0)
+      : groups;
+
+    return (
     <div className="space-y-2.5">
-      {groups.map(([groupName, mods]) => {
-        const isGroupClosed = !isCompact && Boolean(collapsedGroups[groupName]);
+      {filteredGroups.map(([groupName, mods]) => {
+        const isGroupClosed = !isCompact && !q && Boolean(collapsedGroups[groupName]);
         return (
           <div key={groupName} className="space-y-1">
             {isCompact ? (
@@ -523,6 +549,7 @@ export default function MasterAdminControlCenter({
       })}
     </div>
   );
+  };
 
   return (
     <div className={`ah-admin-shell w-full flex-1 min-h-0 h-full flex flex-col overflow-hidden ${isIdeMode ? 'p-1.5 sm:p-2 gap-2' : 'p-2.5 sm:p-4 gap-3'}`}>
@@ -592,27 +619,64 @@ export default function MasterAdminControlCenter({
         </div>
       </div>
 
-      {/* Mobile Collapsible Admin Drawer */}
+      {/* Mobile Categorized & Searchable More Drawer */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 lg:hidden flex"
+          className="fixed inset-0 z-50 bg-black/75 lg:hidden flex items-end sm:items-stretch"
           onClick={() => setMobileNavOpen(false)}
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="w-72 max-w-[85vw] h-full bg-[#0D0D0D] border-r border-[#302719] p-3 overflow-y-auto overscroll-contain space-y-3"
+            className="w-full sm:w-80 sm:max-w-[85vw] max-h-[84dvh] sm:max-h-full sm:h-full bg-[#0D0D0D] border-t sm:border-t-0 sm:border-r border-[#302719] rounded-t-2xl sm:rounded-none p-3.5 overflow-y-auto overscroll-contain space-y-3"
           >
-            <div className="flex items-center justify-between border-b border-[#302719] pb-2">
-              <span className="font-mono text-xs font-semibold text-[#F5D76E]">ADMIN MODULES</span>
+            <div className="flex items-center justify-between border-b border-[#302719] pb-2.5 gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-mono text-xs font-semibold text-[#F5D76E] truncate">ALL ADMIN MODULES</span>
+                <span className="font-mono text-[10px] text-[#A6A6A6] shrink-0">({allowedModules.length})</span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileNavOpen(false)}
-                className="text-[#A6A6A6] hover:text-[#F5F5F5] cursor-pointer"
+                className="min-h-[36px] min-w-[36px] rounded flex items-center justify-center text-[#A6A6A6] hover:text-[#F5F5F5] cursor-pointer"
+                aria-label="Close Admin Navigation"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            {renderSidebarBody(false, () => setMobileNavOpen(false))}
+            <div className="relative">
+              <Search className="w-3.5 h-3.5 text-[#D4AF37] absolute left-2.5 top-3" />
+              <input
+                type="text"
+                value={mobileNavQuery}
+                onChange={(e) => setMobileNavQuery(e.target.value)}
+                placeholder="Filter admin modules..."
+                className="h-9 w-full pl-8 pr-8 rounded bg-[#050505] border border-[#302719] focus:border-[#D4AF37] outline-none text-xs text-[#F5F5F5]"
+              />
+              {mobileNavQuery && (
+                <button
+                  type="button"
+                  onClick={() => setMobileNavQuery('')}
+                  className="absolute right-2 top-2.5 text-[#A6A6A6] hover:text-[#F5F5F5]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            {renderSidebarBody(false, () => setMobileNavOpen(false), mobileNavQuery)}
+            <div className="pt-2 border-t border-[#302719] flex items-center justify-between gap-2">
+              <span className="font-mono text-[10px] text-[#A6A6A6]">Role: {adminRole}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  onLockConsole();
+                }}
+                className="min-h-[40px] px-3 rounded border border-[#FF4D5A]/50 bg-[#FF4D5A]/10 text-xs font-mono text-[#FF4D5A] inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>Lock Admin</span>
+              </button>
+            </div>
           </aside>
         </div>
       )}
@@ -652,6 +716,56 @@ export default function MasterAdminControlCenter({
           {renderModule()}
         </section>
       </div>
+
+      {/* Mobile Sticky 4-Item Bottom Navigation Bar (< lg) */}
+      <nav
+        aria-label="Mobile Admin Navigation"
+        className="lg:hidden shrink-0 -mx-2.5 sm:-mx-4 -mb-2.5 sm:-mb-4 bg-[#0D0D0D] border-t border-[#302719] px-2 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] grid grid-cols-4 gap-1 z-30"
+      >
+        {[
+          { id: '01_dashboard', label: 'Dashboard', icon: LayoutDashboard },
+          { id: '15_crypto', label: 'Crypto', icon: Coins },
+          { id: '16_forex', label: 'Forex & Gold', icon: Globe },
+        ]
+          .filter((item) => allowedModules.some((m) => m.id === item.id))
+          .map((item) => {
+            const Icon = item.icon;
+            const active = activeModule === item.id && !mobileNavOpen;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setMobileNavOpen(false);
+                  setActiveModule(item.id);
+                }}
+                className={`min-h-[46px] rounded-lg flex flex-col items-center justify-center gap-0.5 px-1 transition-colors cursor-pointer ${
+                  active
+                    ? 'bg-[#D4AF37]/15 text-[#F5D76E] border border-[#D4AF37]/50 font-semibold'
+                    : 'text-[#A6A6A6] hover:text-[#F5F5F5] border border-transparent'
+                }`}
+              >
+                <Icon className={`w-4 h-4 ${active ? 'text-[#D4AF37]' : ''}`} />
+                <span className="text-[11px] leading-tight truncate max-w-full">{item.label}</span>
+              </button>
+            );
+          })}
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className={`min-h-[46px] rounded-lg flex flex-col items-center justify-center gap-0.5 px-1 relative transition-colors cursor-pointer ${
+            mobileNavOpen || !['01_dashboard', '15_crypto', '16_forex'].includes(activeModule)
+              ? 'bg-[#D4AF37]/15 text-[#F5D76E] border border-[#D4AF37]/50 font-semibold'
+              : 'text-[#A6A6A6] hover:text-[#F5F5F5] border border-transparent'
+          }`}
+        >
+          <Menu className="w-4 h-4 text-[#D4AF37]" />
+          <span className="text-[11px] leading-tight">More</span>
+          {(unresolvedErrorsCount + unreadSupportCount + openAiMonitorCount) > 0 && (
+            <span className="absolute top-1.5 right-3 w-2 h-2 rounded-full bg-[#FF4D5A]" />
+          )}
+        </button>
+      </nav>
     </div>
   );
 }

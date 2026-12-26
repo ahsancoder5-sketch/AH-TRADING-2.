@@ -107,6 +107,9 @@ export function MasterDashboardModule({
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const toggleMaintenanceQuick = async () => {
@@ -289,6 +292,9 @@ export function AnalyticsModule() {
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const usageEntries = data
@@ -404,6 +410,9 @@ export function ActivityMonitorModule() {
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   return (
@@ -481,6 +490,9 @@ export function RevenueAnalyticsModule() {
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const approved = payments.filter((p) => p.status === 'APPROVED');

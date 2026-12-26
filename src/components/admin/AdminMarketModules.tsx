@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, getAdminSessionToken } from '../../lib/api';
+import { getFetchCredentialsMode, resolveApiUrl } from '../../lib/backendConfig';
 import { ALL_TIMEFRAMES, getOrderedAvailableTimeframes } from '../../lib/timezones';
 import AssetLogo from '../AssetLogo';
 import AdminIndicatorsControlCenter from './AdminIndicatorsControlCenter';
@@ -80,6 +81,9 @@ export function InstrumentsManagerModule({
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const filtered = instruments.filter((i) =>
@@ -144,9 +148,9 @@ export function InstrumentsManagerModule({
       const token = getAdminSessionToken();
       const form = new FormData();
       form.append('file', file);
-      const res = await fetch(`/api/admin-center/instruments/${encodeURIComponent(sym)}/logo`, {
+      const res = await fetch(resolveApiUrl(`/api/admin-center/instruments/${encodeURIComponent(sym)}/logo`), {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: getFetchCredentialsMode(),
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
         body: form,
       });

@@ -54,6 +54,9 @@ export function UserManagementModule({
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const patchAccess = async (traderId: string, body: Record<string, unknown>, label: string) => {
@@ -342,6 +345,9 @@ export function BulkUserActionsModule({ onPolicyUpdated }: { onPolicyUpdated: ()
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const toggleAll = () => {
@@ -475,6 +481,9 @@ export function AccessOverrideRulesModule({ onPolicyUpdated }: { onPolicyUpdated
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const activeUser = users.find((u) => u.traderId === selectedTraderId);
@@ -586,6 +595,9 @@ export function UserGroupsModule({ onPolicyUpdated }: { onPolicyUpdated: () => v
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const resetForm = () => {

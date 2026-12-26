@@ -1,4 +1,5 @@
 import type { TechnicalSnapshot, VipMember } from '../types/trading';
+import { getFetchCredentialsMode, resolveApiUrl } from './backendConfig';
 import {
   applyGlobalPolicySyncOffline,
   canDirectUnlockOffline,
@@ -124,9 +125,9 @@ export async function apiFetch<T>(url: string, options: RequestInit = {}): Promi
 
       let res: Response;
       try {
-        res = await fetch(url, {
+        res = await fetch(resolveApiUrl(url), {
           ...options,
-          credentials: 'same-origin',
+          credentials: getFetchCredentialsMode(),
           cache: 'no-store',
           signal: options.signal ?? AbortSignal.timeout(timeoutMs),
           headers,
@@ -287,9 +288,9 @@ export async function getPreAuthPinPolicy(params?: {
     const qs = new URLSearchParams();
     if (params?.accountKey) qs.set('accountKey', params.accountKey);
     if (params?.firebaseUid) qs.set('firebaseUid', params.firebaseUid);
-    const res = await fetch(`/api/auth/pin-policy?${qs.toString()}`, {
+    const res = await fetch(resolveApiUrl(`/api/auth/pin-policy?${qs.toString()}`), {
       method: 'GET',
-      credentials: 'same-origin',
+      credentials: getFetchCredentialsMode(),
       cache: 'no-store',
       signal: AbortSignal.timeout(5_000),
       headers: { Accept: 'application/json' },
@@ -401,9 +402,9 @@ export async function restoreSession(): Promise<RestoreSessionResult> {
     }
 
     try {
-      const res = await fetch('/api/auth/restore', {
+      const res = await fetch(resolveApiUrl('/api/auth/restore'), {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: getFetchCredentialsMode(),
         cache: 'no-store',
         signal: AbortSignal.timeout(12_000),
         headers: {
@@ -487,9 +488,9 @@ export async function logoutSession(revokeAll = false): Promise<void> {
   const token = sessionToken;
   clearOfflineRememberMe();
   try {
-    await fetch('/api/auth/logout', {
+    await fetch(resolveApiUrl('/api/auth/logout'), {
       method: 'POST',
-      credentials: 'same-origin',
+      credentials: getFetchCredentialsMode(),
       cache: 'no-store',
       signal: AbortSignal.timeout(8_000),
       headers: {

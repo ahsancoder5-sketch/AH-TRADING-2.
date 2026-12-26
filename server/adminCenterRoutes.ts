@@ -117,6 +117,7 @@ import {
   ensureScheduledDailyBackup,
   evaluateSectionAccess,
   evaluateUserAiAccess,
+  getAdminStateRevision,
   getAdminStoreDiskSizeBytes,
   getDiagnosticById,
   getAiAccessConfig,
@@ -709,7 +710,10 @@ export function registerAdminCenterRoutes(app: Express, deps: AdminCenterRoutesD
       .filter((p) => (p.reviewedAt || p.createdAt).startsWith(todayStr))
       .reduce((s, p) => s + (Number(p.amountUsd) || 0), 0);
 
+    const rev = getAdminStateRevision();
     res.json({
+      revision: rev.revision,
+      updatedAt: rev.updatedAt,
       kpis: {
         totalUsers: users.length,
         activeSessions: listActiveRememberSessionTraders().length,

@@ -46,6 +46,9 @@ export function TerminalControlModule({
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const patchSection = async (sectionId: string, patch: Partial<TerminalSectionPolicy>) => {
@@ -261,6 +264,9 @@ export function PaymentVerificationModule({ onPolicyUpdated }: { onPolicyUpdated
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const handleReview = async (id: string, decision: 'APPROVED' | 'REJECTED') => {
@@ -424,6 +430,9 @@ export function PaymentMethodsModule({ onPolicyUpdated }: { onPolicyUpdated: () 
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -582,6 +591,9 @@ export function PackagesModule({ onPolicyUpdated }: { onPolicyUpdated: () => voi
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const handleCreate = async (e: React.FormEvent) => {
@@ -691,6 +703,9 @@ export function FullAppUnlockModule({ onPolicyUpdated }: { onPolicyUpdated: () =
 
   useEffect(() => {
     load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const setFullAccess = async (traderId: string, grant: boolean, lifetime = false) => {

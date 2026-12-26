@@ -752,6 +752,54 @@ export function isHttpsRequest(req: Request): boolean {
   return false;
 }
 
+export function getAllowedOrigins(): string[] {
+  const out = new Set<string>();
+  const addRaw = (raw?: string | null) => {
+    if (!raw) return;
+    for (const part of raw.split(',')) {
+      const trimmed = part.trim();
+      if (!trimmed) continue;
+      try {
+        out.add(new URL(trimmed).origin.toLowerCase());
+      } catch {
+        // Ignore invalid origin URLs
+      }
+    }
+  };
+  addRaw(process.env.ALLOWED_ORIGINS);
+  addRaw(process.env.APP_URL);
+  return Array.from(out);
+}
+
+export function isAllowedCorsOrigin(originHeader: string | undefined, req?: Request): boolean {
+  if (!originHeader || !originHeader.trim()) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(originHeader.trim());
+  } catch {
+    return false;
+  }
+  const normalizedOrigin = parsed.origin.toLowerCase();
+  const hostRaw = String(req?.headers?.['x-forwarded-host'] || req?.get?.('host') || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (hostRaw && parsed.host.toLowerCase() === hostRaw) {
+    return true;
+  }
+  if (
+    (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+    (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1')
+  ) {
+    return true;
+  }
+  const allowlist = getAllowedOrigins();
+  if (allowlist.includes(normalizedOrigin)) {
+    return true;
+  }
+  return false;
+}
+
 export function verifySameOriginCookieRequest(req: Request): boolean {
   const origin = req.headers.origin;
   const hostRaw = String(req.headers['x-forwarded-host'] || req.get('host') || '')
@@ -759,6 +807,9 @@ export function verifySameOriginCookieRequest(req: Request): boolean {
     .trim()
     .toLowerCase();
   if (typeof origin === 'string' && origin.trim()) {
+    if (isAllowedCorsOrigin(origin, req)) {
+      return true;
+    }
     try {
       const originHost = new URL(origin.trim()).host.toLowerCase();
       return Boolean(hostRaw && originHost === hostRaw);
@@ -768,6 +819,10 @@ export function verifySameOriginCookieRequest(req: Request): boolean {
   }
   const fetchSite = String(req.headers['sec-fetch-site'] || '').trim().toLowerCase();
   if (fetchSite === 'cross-site') {
+    const referer = typeof req.headers.referer === 'string' ? req.headers.referer : '';
+    if (referer && isAllowedCorsOrigin(referer, req)) {
+      return true;
+    }
     return false;
   }
   return true;

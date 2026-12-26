@@ -53,9 +53,11 @@ import {
   clearAuthFailures,
   clearRememberCookie,
   extractBearerToken,
+  getAllowedOrigins,
   getClientIp,
   getGlobalPinPublicSummary,
   getUserPinSecuritySummary,
+  isAllowedCorsOrigin,
   isAdminSetupRequired,
   parseCookies,
   REMEMBER_COOKIE_NAME,
@@ -182,11 +184,13 @@ import { getCredentialByTraderId, recordSecurityEvent } from './server/identityS
 import { maskEmail } from './server/emailDeliveryService.ts';
 import {
   authenticateAdminStaffPasscode,
+  bumpAdminStateRevision,
   consumeAllowedAiQuota,
   evaluateSectionAccess,
   evaluateUserAiAccess,
   evaluateUserFeatureEntitlement,
   flushAdminStoreSync,
+  getAdminStateRevision,
   getAiAccessConfig,
   getEffectiveFeaturePermissions,
   isIpBlocked,
@@ -815,13 +819,63 @@ app.use((_req, res, next) => {
 app.use(express.json({ limit: '12mb' }));
 
 app.use('/api', (req, res, next) => {
+  const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  if (originHeader && isAllowedCorsOrigin(originHeader, req)) {
+    res.setHeader('Access-Control-Allow-Origin', originHeader);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Authorization,Content-Type,X-Requested-With,X-Idempotency-Key,If-Unmodified-Revision'
+    );
+    res.setHeader('Access-Control-Expose-Headers', 'X-Session-Token,X-Admin-State-Revision');
+    res.setHeader('Vary', 'Origin');
+  }
+  if (req.method === 'OPTIONS') {
+    res.sendStatus(204);
+    return;
+  }
+
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
   res.setHeader('Pragma', 'no-cache');
+  const currentRev = getAdminStateRevision();
+  res.setHeader('X-Admin-State-Revision', String(currentRev.revision));
+
   const ip = getClientIp(req);
-  if (isIpBlocked(ip) && req.path !== '/health') {
+  if (isIpBlocked(ip) && req.path !== '/health' && req.path !== '/platform/config') {
     res.status(403).json({ error: 'Access denied from this IP address.', code: 'IP_BLOCKED' });
     return;
   }
+
+  const fullPath = req.originalUrl.split('?')[0] || '';
+  const isMutatingMethod =
+    req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE';
+  const isAdminPanelAuthPath = /^\/api\/admin-panel\/(login|logout|restore|check-access)/.test(fullPath);
+  const isCentralAdminMutation =
+    isMutatingMethod &&
+    !isAdminPanelAuthPath &&
+    (/^\/api\/admin-center\b/.test(fullPath) ||
+      /^\/api\/admin\b/.test(fullPath) ||
+      /^\/api\/lock-ai\b/.test(fullPath) ||
+      /^\/api\/ai-brain\b/.test(fullPath) ||
+      /^\/api\/subscription\/admin\b/.test(fullPath));
+
+  if (isCentralAdminMutation) {
+    res.on('finish', () => {
+      if (res.statusCode >= 200 && res.statusCode < 400) {
+        const rev = bumpAdminStateRevision();
+        const payload = {
+          scope: fullPath,
+          method: req.method,
+          revision: rev.revision,
+          updatedAt: rev.updatedAt,
+        };
+        broadcastAdminWs({ type: 'admin:state_updated', payload });
+        broadcastWs({ type: 'admin:policy_updated', payload });
+      }
+    });
+  }
+
   next();
 });
 
@@ -837,9 +891,26 @@ app.get('/uploads/:filename', (req, res) => {
   res.sendFile(resolved);
 });
 
-app.get('/api/health', (_req, res) => {
+app.get('/api/platform/config', (_req, res) => {
+  const rev = getAdminStateRevision();
   res.json({
     ok: true,
+    centralized: true,
+    apiMode: 'CENTRALIZED_SINGLE_PLATFORM',
+    corsAllowedOriginsCount: getAllowedOrigins().length,
+    revision: rev.revision,
+    updatedAt: rev.updatedAt,
+    serverTimeMs: Date.now(),
+  });
+});
+
+app.get('/api/health', (_req, res) => {
+  const rev = getAdminStateRevision();
+  res.json({
+    ok: true,
+    centralized: true,
+    revision: rev.revision,
+    updatedAt: rev.updatedAt,
     uptimeSec: Math.round(process.uptime()),
     oandaConnected: isOandaWsConnected(),
     wsClients: wsClients.size,

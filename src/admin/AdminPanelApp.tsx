@@ -7,6 +7,11 @@ import {
   setUnauthorizedHandler,
 } from '../lib/api';
 import {
+  getFetchCredentialsMode,
+  resolveApiUrl,
+  resolveWsUrl,
+} from '../lib/backendConfig';
+import {
   applyUserAppTheme,
   loadActiveUserThemeId,
   loadAppThemeMode,
@@ -44,8 +49,23 @@ export default function AdminPanelApp() {
   const [liveNotice, setLiveNotice] = useState<string | null>(null);
   const [themeMode, setThemeMode] = useState<AppThemeMode>(() => loadAppThemeMode());
   const [isIdeActive, setIsIdeActive] = useState(false);
+  const [adminSyncVersion, setAdminSyncVersion] = useState(0);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const syncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastRevisionRef = useRef<number>(0);
+
+  const triggerAdminSync = useCallback((detail?: { scope?: string; revision?: number; updatedAt?: string }) => {
+    if (typeof detail?.revision === 'number' && detail.revision > lastRevisionRef.current) {
+      lastRevisionRef.current = detail.revision;
+    }
+    if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
+    syncTimerRef.current = setTimeout(() => {
+      syncTimerRef.current = null;
+      setAdminSyncVersion((v) => v + 1);
+      window.dispatchEvent(new CustomEvent('ah:admin-state-updated', { detail: detail || {} }));
+    }, 120);
+  }, []);
 
   // Auto-apply the active app theme (built-in 7 themes or custom HEX themes) inside Admin Panel
   useEffect(() => {
@@ -114,9 +134,9 @@ export default function AdminPanelApp() {
     });
 
     let active = true;
-    fetch('/api/admin-panel/restore', {
+    fetch(resolveApiUrl('/api/admin-panel/restore'), {
       method: 'POST',
-      credentials: 'same-origin',
+      credentials: getFetchCredentialsMode(),
       cache: 'no-store',
       headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     })
@@ -152,12 +172,14 @@ export default function AdminPanelApp() {
       if (disposed) return;
       const activeToken = getSessionToken();
       if (!activeToken) return;
-      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${proto}//${window.location.host}/ws?token=${encodeURIComponent(activeToken)}`);
+      const ws = new WebSocket(resolveWsUrl(activeToken));
       wsRef.current = ws;
 
       ws.onopen = () => {
-        if (!disposed) setWsConnected(true);
+        if (!disposed) {
+          setWsConnected(true);
+          triggerAdminSync({ scope: 'ws:reconnect' });
+        }
       };
       ws.onclose = () => {
         if (!disposed) {
@@ -168,12 +190,23 @@ export default function AdminPanelApp() {
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(String(ev.data || '{}')) as { type?: string; payload?: any };
-          if (msg.type === 'payment:submitted' && msg.payload) {
+          if (msg.type === 'admin:state_updated' || msg.type === 'admin:policy_updated') {
+            triggerAdminSync(msg.payload);
+          } else if (
+            msg.type === 'ai:engine-updated' ||
+            msg.type === 'uid:override-updated'
+          ) {
+            triggerAdminSync({ scope: msg.type });
+          } else if (msg.type === 'payment:submitted' && msg.payload) {
             setLiveNotice(
               `New payment request from ${msg.payload.displayName} (${msg.payload.methodName} · $${msg.payload.amountUsd})`
             );
+            triggerAdminSync({ scope: 'payment:submitted' });
+          } else if (msg.type === 'payment:reviewed' && msg.payload) {
+            triggerAdminSync({ scope: 'payment:reviewed' });
           } else if (msg.type === 'support:created' && msg.payload) {
             setLiveNotice(`New support ticket: ${msg.payload.subject}`);
+            triggerAdminSync({ scope: 'support:created' });
           } else if (msg.type === 'error:updated' && msg.payload) {
             window.dispatchEvent(new CustomEvent('ah:error-updated', { detail: msg.payload }));
             const entry = msg.payload.entry;
@@ -203,6 +236,7 @@ export default function AdminPanelApp() {
             setLiveNotice(`${msg.payload.title}: ${msg.payload.errorId}`);
           } else if (msg.type === 'ai:selections-updated' && msg.payload) {
             window.dispatchEvent(new CustomEvent('ah:ai-selections-updated', { detail: msg.payload }));
+            triggerAdminSync({ scope: 'ai:selections-updated' });
           }
         } catch {
           // Ignore malformed WS events
@@ -214,13 +248,14 @@ export default function AdminPanelApp() {
     return () => {
       disposed = true;
       if (timer) clearTimeout(timer);
+      if (syncTimerRef.current) clearTimeout(syncTimerRef.current);
       try {
         wsRef.current?.close();
       } catch {
         // Ignore
       }
     };
-  }, [adminSession?.adminUserId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [adminSession?.adminUserId, triggerAdminSync]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Report Admin panel runtime errors directly into AH ERRORS
   useEffect(() => {
@@ -290,9 +325,9 @@ export default function AdminPanelApp() {
 
   const handleSignOut = useCallback(async () => {
     try {
-      await fetch('/api/admin-panel/logout', {
+      await fetch(resolveApiUrl('/api/admin-panel/logout'), {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: getFetchCredentialsMode(),
       });
     } catch {
       // Ignore network logout errors
@@ -481,8 +516,9 @@ export default function AdminPanelApp() {
         <MasterAdminControlCenter
           adminRole={adminSession.adminRole}
           permissions={adminSession.permissions}
+          syncVersion={adminSyncVersion}
           onLockConsole={handleSignOut}
-          onPolicyUpdated={() => undefined}
+          onPolicyUpdated={() => triggerAdminSync({ scope: 'local:policy' })}
           onActiveModuleChange={(modId) => setIsIdeActive(modId === 'ah_admin_ide')}
         />
       </main>

@@ -235,6 +235,8 @@ function normalizeLoadedProvider(p: CustomAiProviderRecord): CustomAiProviderRec
 }
 const backtestHistory: BacktestResult[] = [];
 let persistedPaperAccountState: PaperAccountState | null = null;
+const persistedPaperStatesByUser = new Map<string, PaperAccountState>();
+let legacyPaperMigratedToUserId: string | null = null;
 const sentimentHistoryStore = new Map<string, SentimentHistoryPoint[]>();
 const sentimentAlerts: SentimentAlertRule[] = [];
 let lastAuditSnapshot: SelfAuditReport | null = null;
@@ -490,6 +492,16 @@ function loadPersistedStore(): void {
     if (raw.paperAccountState && typeof raw.paperAccountState.availableBalanceUsd === 'number') {
       persistedPaperAccountState = raw.paperAccountState;
     }
+    if (typeof (raw as { legacyPaperMigratedToUserId?: string }).legacyPaperMigratedToUserId === 'string') {
+      legacyPaperMigratedToUserId = (raw as { legacyPaperMigratedToUserId?: string }).legacyPaperMigratedToUserId || null;
+    }
+    if (Array.isArray((raw as { paperStatesByUser?: Array<[string, PaperAccountState]> }).paperStatesByUser)) {
+      for (const [k, v] of (raw as { paperStatesByUser: Array<[string, PaperAccountState]> }).paperStatesByUser) {
+        if (k && v && typeof v.availableBalanceUsd === 'number') {
+          persistedPaperStatesByUser.set(k, v);
+        }
+      }
+    }
     if (Array.isArray(raw.vipMembers)) {
       for (const [k, v] of raw.vipMembers) {
         if (k && v) vipMembers.set(k, v);
@@ -610,6 +622,8 @@ function buildStorePayloadJson(): string {
     userCustomStrategy,
     backtestHistory: backtestHistory.slice(0, 25),
     paperAccountState: persistedPaperAccountState,
+    legacyPaperMigratedToUserId,
+    paperStatesByUser: Array.from(persistedPaperStatesByUser.entries()).slice(0, 1000),
     sentimentHistory: Array.from(sentimentHistoryStore.entries()).slice(0, 80).map(([k, list]) => [k, list.slice(-500)]),
     sentimentAlerts: sentimentAlerts.slice(0, 100),
     lastAuditSnapshot,
@@ -1746,12 +1760,43 @@ export function deleteBacktestResult(id: string): boolean {
 }
 
 export function getPersistedPaperState(): PaperAccountState | null {
-  return persistedPaperAccountState;
+  return persistedPaperStatesByUser.get('DEFAULT_DEMO') ?? persistedPaperAccountState;
 }
 
 export function savePersistedPaperState(state: PaperAccountState): void {
   persistedPaperAccountState = state;
+  persistedPaperStatesByUser.set('DEFAULT_DEMO', state);
   schedulePersist();
+}
+
+export function getPersistedPaperStateForUser(traderId?: string): PaperAccountState | null {
+  const key = String(traderId || '').trim() || 'DEFAULT_DEMO';
+  const existing = persistedPaperStatesByUser.get(key);
+  if (existing) return existing;
+  if (persistedPaperAccountState) {
+    if (key === 'DEFAULT_DEMO') return persistedPaperAccountState;
+    if (!legacyPaperMigratedToUserId) {
+      legacyPaperMigratedToUserId = key;
+      const cloned = JSON.parse(JSON.stringify(persistedPaperAccountState)) as PaperAccountState;
+      persistedPaperStatesByUser.set(key, cloned);
+      schedulePersist();
+      return cloned;
+    }
+  }
+  return null;
+}
+
+export function savePersistedPaperStateForUser(traderId: string | undefined, state: PaperAccountState): void {
+  const key = String(traderId || '').trim() || 'DEFAULT_DEMO';
+  persistedPaperStatesByUser.set(key, state);
+  if (key === 'DEFAULT_DEMO') {
+    persistedPaperAccountState = state;
+  }
+  schedulePersist();
+}
+
+export function listPersistedPaperTraderIds(): string[] {
+  return Array.from(persistedPaperStatesByUser.keys());
 }
 
 const SENTIMENT_WINDOW_MS: Record<SentimentHistoryTimeframe, number> = {
@@ -2529,6 +2574,15 @@ export function importFullMainStoreState(raw: Record<string, unknown>): boolean 
   }
   if (raw.paperAccountState && typeof raw.paperAccountState === 'object') {
     persistedPaperAccountState = raw.paperAccountState as PaperAccountState;
+  }
+  if (typeof raw.legacyPaperMigratedToUserId === 'string') {
+    legacyPaperMigratedToUserId = raw.legacyPaperMigratedToUserId || null;
+  }
+  if (Array.isArray(raw.paperStatesByUser)) {
+    persistedPaperStatesByUser.clear();
+    for (const [k, v] of raw.paperStatesByUser as Array<[string, PaperAccountState]>) {
+      if (k && v && typeof v === 'object') persistedPaperStatesByUser.set(k, v);
+    }
   }
   if (Array.isArray(raw.sentimentHistory)) {
     sentimentHistoryStore.clear();

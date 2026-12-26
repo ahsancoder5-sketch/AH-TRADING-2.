@@ -94,6 +94,9 @@ export default function AdminSubscriptionControlModule({ onPolicyUpdated }: { on
 
   useEffect(() => {
     void load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const setFeatureMode = async (id: string, mode: 'FREE' | 'PAID' | 'LOCKED') => {

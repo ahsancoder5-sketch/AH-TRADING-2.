@@ -492,6 +492,8 @@ interface AdminCenterPersistedState {
   uidFeatureOverrides: Record<string, Record<string, UidFeatureOverrideRecord>>;
   uidControlAuditLogs: UidControlAuditLogEntry[];
   vipChatConfig: VipChatAdminConfig;
+  stateRevision: number;
+  stateUpdatedAt: string;
 }
 
 const state: AdminCenterPersistedState = {
@@ -526,6 +528,8 @@ const state: AdminCenterPersistedState = {
   uidFeatureOverrides: {},
   uidControlAuditLogs: [],
   vipChatConfig: { ...DEFAULT_VIP_CHAT_CONFIG },
+  stateRevision: 1,
+  stateUpdatedAt: nowIso(),
 };
 
 function ensureRootSuperAdmin(): void {
@@ -639,10 +643,33 @@ function loadAdminStore(): void {
           : 'DISABLED';
       }
     }
+    if (typeof raw.stateRevision === 'number' && Number.isFinite(raw.stateRevision) && raw.stateRevision >= 1) {
+      state.stateRevision = Math.floor(raw.stateRevision);
+    }
+    if (typeof raw.stateUpdatedAt === 'string' && raw.stateUpdatedAt) {
+      state.stateUpdatedAt = raw.stateUpdatedAt;
+    }
     ensureRootSuperAdmin();
   } catch {
     ensureRootSuperAdmin();
   }
+}
+
+export function getAdminStateRevision(): { revision: number; updatedAt: string } {
+  return {
+    revision: Math.max(1, Number(state.stateRevision || 1)),
+    updatedAt: state.stateUpdatedAt || nowIso(),
+  };
+}
+
+export function bumpAdminStateRevision(): { revision: number; updatedAt: string } {
+  state.stateRevision = Math.max(1, Number(state.stateRevision || 1)) + 1;
+  state.stateUpdatedAt = nowIso();
+  scheduleSave();
+  return {
+    revision: state.stateRevision,
+    updatedAt: state.stateUpdatedAt,
+  };
 }
 
 let writeTimer: ReturnType<typeof setTimeout> | null = null;

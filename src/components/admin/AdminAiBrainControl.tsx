@@ -163,6 +163,9 @@ export default function AdminAiBrainControl() {
 
   useEffect(() => {
     void load();
+    const onSync = () => void load();
+    window.addEventListener('ah:admin-state-updated', onSync);
+    return () => window.removeEventListener('ah:admin-state-updated', onSync);
   }, [load]);
 
   const handleAddRule = async (e: React.FormEvent) => {
